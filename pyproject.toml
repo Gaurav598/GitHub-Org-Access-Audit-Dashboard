@@ -4,10 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "org-access-audit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read-only GitHub organization access review and security dashboard"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+
+[project.urls]
+Repository = "https://github.com/Gaurav598/GitHub-Org-Access-Audit-Dashboard"
+Issues = "https://github.com/Gaurav598/GitHub-Org-Access-Audit-Dashboard/issues"
 
 [project.scripts]
 org-access-audit = "org_audit.cli:main"

@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
-from .api import AuditAPIError
+
+from .api import API_VERSION, AuditAPIError
 from .review import recommend
 
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
@@ -41,7 +42,7 @@ def collect(client, org, *, max_pages=5, window_days=90):
     raw_repos, capped = client.pages(prefix + "repos?type=all&per_page=100", max_pages=max_pages)
     if capped:
         warnings.append("Repository listing was truncated by max_pages")
-    raw_members, members_ok = optional(prefix + "members?per_page=100", "Organization members")
+    raw_members, _ = optional(prefix + "members?per_page=100", "Organization members")
     raw_owners, owners_ok = optional(prefix + "members?role=admin&per_page=100", "Organization owners")
     raw_outside, outside_ok = optional(prefix + "outside_collaborators?per_page=100", "Outside collaborators")
     owners = {x.get("login") for x in raw_owners if x.get("login")}
@@ -56,31 +57,65 @@ def collect(client, org, *, max_pages=5, window_days=90):
             warnings.append("Skipped a repository with an invalid name")
             continue
         repo = {
-            "name": name, "url": item.get("html_url", ""),
-            "visibility": item.get("visibility", "unknown"), "archived": bool(item.get("archived")),
-            "fork": bool(item.get("fork")), "created_at": item.get("created_at"),
-            "pushed_at": item.get("pushed_at"), "updated_at": item.get("updated_at"),
+            "name": name,
+            "url": item.get("html_url", ""),
+            "visibility": item.get("visibility", "unknown"),
+            "archived": bool(item.get("archived")),
+            "fork": bool(item.get("fork")),
+            "created_at": item.get("created_at"),
+            "pushed_at": item.get("pushed_at"),
+            "updated_at": item.get("updated_at"),
             "default_branch": item.get("default_branch"),
         }
         repositories.append(repo)
         root = f"/repos/{quote(org)}/{quote(name)}/"
         people, people_ok = optional(root + "collaborators?affiliation=all&per_page=100", f"{name} collaborators")
         teams, teams_ok = optional(root + "teams?per_page=100", f"{name} teams")
+        # Dependabot alerts use cursor-based pagination (no page= param) via Link rel="next".
         alerts, alerts_ok = optional(root + "dependabot/alerts?state=open&per_page=100", f"{name} Dependabot alerts")
         commits, commits_ok = optional(root + f"commits?since={quote(since)}&per_page=100", f"{name} commits")
-        pulls, pulls_ok = optional(root + "pulls?state=all&per_page=100", f"{name} pull requests")
+        pulls, pulls_ok = optional(root + "pulls?state=all&sort=created&direction=desc&per_page=100", f"{name} pull requests")
         for person in people:
             login = person.get("login", "")
             permissions = person.get("permissions") or {}
-            permission = person.get("role_name") or next((p for p in ("admin", "maintain", "push", "triage", "pull") if permissions.get(p)), "read")
-            grants.append({"repo": name, "login": login, "permission": permission, "outside": login in outside, "source": "collaborator", "owner": login in owners})
+            permission = person.get("role_name") or next(
+                (p for p in ("admin", "maintain", "push", "triage", "pull") if permissions.get(p)),
+                "read",
+            )
+            grants.append({
+                "repo": name,
+                "login": login,
+                "permission": permission,
+                "outside": login in outside,
+                "source": "collaborator",
+                "owner": login in owners,
+                "type": person.get("type", "User"),
+            })
         for team in teams:
-            grants.append({"repo": name, "login": team.get("slug", ""), "permission": (team.get("permission") or "read"), "outside": False, "source": "team", "owner": False})
+            grants.append({
+                "repo": name,
+                "login": team.get("slug", ""),
+                "permission": (team.get("permission") or "read"),
+                "outside": False,
+                "source": "team",
+                "owner": False,
+                "type": "Team",
+            })
         for alert in alerts:
             advisory = alert.get("security_advisory") or {}
             dependency = alert.get("dependency") or {}
             package = dependency.get("package") or {}
-            advisories.append({"repo": name, "severity": advisory.get("severity", "unknown"), "summary": advisory.get("summary", ""), "package": package.get("name", ""), "url": alert.get("html_url", ""), "created_at": alert.get("created_at")})
+            advisories.append({
+                "repo": name,
+                "severity": advisory.get("severity", "unknown"),
+                "summary": advisory.get("summary", ""),
+                "package": package.get("name", ""),
+                "ecosystem": package.get("ecosystem", ""),
+                "version_requirement": dependency.get("version_requirement", ""),
+                "manifest_path": dependency.get("manifest_path", ""),
+                "url": alert.get("html_url", ""),
+                "created_at": alert.get("created_at"),
+            })
         repo_contrib = {}
         for commit in commits:
             login = (commit.get("author") or {}).get("login")
@@ -104,9 +139,23 @@ def collect(client, org, *, max_pages=5, window_days=90):
         if not teams_ok:
             notes.append(f"{name}: team access inventory is incomplete")
     return {
-        "mode": "live", "organization": org, "generated_at": datetime.now(timezone.utc).isoformat(),
-        "window_days": window_days, "repositories": repositories, "members": sorted(members),
-        "outside_collaborators": sorted(outside), "owners": sorted(owners), "grants": grants,
-        "advisories": advisories, "contributions": sorted(contributions.values(), key=lambda x: (-x["commits"] - x["prs"], x["login"])),
-        "recommendations": recs, "warnings": warnings, "notes": notes + ["Pushed-at is a proxy for repository activity; reviews, issue work, and work outside GitHub are not measured."]
+        "mode": "live",
+        "organization": org,
+        "api_version": API_VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "window_days": window_days,
+        "repositories": repositories,
+        "members": sorted(members),
+        "outside_collaborators": sorted(outside),
+        "owners": sorted(owners),
+        "grants": grants,
+        "advisories": advisories,
+        "contributions": sorted(contributions.values(), key=lambda x: (-x["commits"] - x["prs"], x["login"])),
+        "recommendations": recs,
+        "warnings": warnings,
+        "notes": notes + [
+            "Pushed-at is a proxy for repository activity; reviews, issue work, and work outside GitHub are not measured.",
+            "Commit counts reflect the default branch only; commits with emails not linked to a GitHub account are unattributed.",
+            "GitHub may automatically pause Dependabot alerts on repositories with no activity for over one year.",
+        ],
     }

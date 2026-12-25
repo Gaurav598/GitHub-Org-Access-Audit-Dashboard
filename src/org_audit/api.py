@@ -8,7 +8,28 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
+from . import __version__
+
 API = "https://api.github.com"
+API_VERSION = "2026-03-10"
+MAX_RETRY_DELAY_SECONDS = 4
+
+
+def _header(headers, name: str, default: str = "") -> str:
+    if not headers:
+        return default
+    target = name.lower()
+    for key, value in headers.items():
+        if key.lower() == target:
+            return str(value)
+    return default
+
+
+def _retry_delay(attempt: int, headers) -> float:
+    raw = _header(headers, "Retry-After").strip()
+    if raw.isdigit():
+        return min(int(raw), MAX_RETRY_DELAY_SECONDS)
+    return min(2 ** attempt, MAX_RETRY_DELAY_SECONDS)
 
 
 class AuditAPIError(RuntimeError):
@@ -30,31 +51,41 @@ class GitHubAPI:
         request = Request(url, headers={
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + self.token,
-            "User-Agent": "org-access-audit/0.1",
-            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": f"org-access-audit/{__version__}",
+            "X-GitHub-Api-Version": API_VERSION,
         }, method="GET")
         for attempt in range(self.retries + 1):
             try:
                 with self.opener(request, timeout=self.timeout) as response:
                     return json.load(response), dict(response.headers)
             except HTTPError as error:
-                remaining = error.headers.get("X-RateLimit-Remaining", "") if error.headers else ""
-                retryable = error.code in (429, 500, 502, 503, 504) or (error.code == 403 and remaining == "0")
+                remaining = _header(error.headers, "X-RateLimit-Remaining")
+                retry_after = _header(error.headers, "Retry-After")
+                retryable = (
+                    error.code in (429, 500, 502, 503, 504)
+                    or (error.code == 403 and (remaining == "0" or bool(retry_after)))
+                )
                 if retryable and attempt < self.retries:
+                    delay = _retry_delay(attempt, error.headers)
                     error.close()
-                    self.sleep(min(2 ** attempt, 4))
+                    self.sleep(delay)
                     continue
                 if error.code in (401, 403):
-                    detail = "token invalid or insufficient read permissions" if remaining != "0" else "rate limit exhausted"
+                    if remaining == "0" or retry_after:
+                        detail = "rate limit exhausted"
+                    else:
+                        detail = "token invalid or insufficient read permissions"
                 elif error.code == 404:
                     detail = "resource unavailable or not visible to this token"
+                elif error.code == 410:
+                    detail = "resource withdrawn or no longer available"
                 else:
                     detail = "request failed"
                 error.close()
                 raise AuditAPIError(f"GitHub API {error.code}: {detail} ({urlparse(url).path})") from None
             except (URLError, TimeoutError, OSError):
                 if attempt < self.retries:
-                    self.sleep(min(2 ** attempt, 4))
+                    self.sleep(min(2 ** attempt, MAX_RETRY_DELAY_SECONDS))
                     continue
                 raise AuditAPIError("GitHub API network failure; check connectivity and retry") from None
             except (ValueError, json.JSONDecodeError):
@@ -71,7 +102,7 @@ class GitHubAPI:
             if not isinstance(data, list):
                 raise AuditAPIError("Expected a list from GitHub API")
             items.extend(data)
-            match = re.search(r'<([^>]+)>;\s*rel="next"', headers.get("Link", ""))
+            match = re.search(r'<([^>]+)>;\s*rel="next"', _header(headers, "Link"))
             if not match:
                 return items, False
             url = match.group(1)

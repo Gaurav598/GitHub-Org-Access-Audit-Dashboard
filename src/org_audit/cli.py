@@ -6,15 +6,26 @@ import json
 import os
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from importlib.resources import files
+from pathlib import Path
+
+from . import __version__
 from .api import AuditAPIError, GitHubAPI
 from .collector import collect
 from .dashboard import render
 
 
+class _LoopbackHandler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
 def parser():
-    p = argparse.ArgumentParser(description="Read-only GitHub organization access audit")
+    p = argparse.ArgumentParser(prog="org-access-audit", description="Read-only GitHub organization access audit")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
     for mode in ("mock", "live"):
         s = sub.add_parser(mode)
@@ -46,7 +57,7 @@ def main(argv=None):
             if not 1 <= args.port <= 65535:
                 raise ValueError("port must be between 1 and 65535")
             directory = str(args.out.resolve())
-            handler = lambda *a, **kw: SimpleHTTPRequestHandler(*a, directory=directory, **kw)
+            handler = lambda *a, **kw: _LoopbackHandler(*a, directory=directory, **kw)
             with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
                 print(f"Open http://127.0.0.1:{args.port}/dashboard.html", flush=True)
                 server.serve_forever()
@@ -66,6 +77,7 @@ def main(argv=None):
     except (ValueError, AuditAPIError, OSError, json.JSONDecodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
