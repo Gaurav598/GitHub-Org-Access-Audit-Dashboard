@@ -6,11 +6,11 @@ A read-only Python collector and responsive static dashboard for a **human** org
 
 ## What it does
 
-- Discovers organization repositories through GitHub REST API version **`2026-03-10`** with `Link` `rel="next"` pagination (including cursor-based pagination for Dependabot alerts), timeouts, bounded retries (honoring `Retry-After` up to 4 seconds), and safe error reporting for `401`/`403`/`404`/`410`/rate-limit failures.
+- Discovers organization repositories through GitHub REST API version **`2026-03-10`** with `Link` `rel="next"` pagination (including cursor-based pagination for Dependabot alerts), timeouts, bounded retries (honoring numeric and HTTP-date `Retry-After` headers up to 4 seconds), and safe error reporting for `401`/`403`/`404`/`410`/rate-limit failures.
 - Inventories repository visibility, archived/fork status, last push, direct collaborators (including account `type`), teams, members, and outside collaborators when the token permits.
 - Reads accessible open Dependabot alerts (including ecosystem, `version_requirement`, and manifest path metadata in `audit.json`), recent default-branch commits, and authored PRs sorted newest-first (`sort=created&direction=desc`).
 - Flags elevated access for **manual review** only after excluding organization owners, bots (by `type == "Bot"` or login heuristics), new repositories, and archived repositories. Missing access evidence suppresses recommendations.
-- Generates a self-contained HTML dashboard with a strict Content-Security-Policy (`default-src 'none'`), severity-colored advisory pills, live filters across repositories/advisories/access/review prompts, overview metrics, provenance (including API version), and execution notes.
+- Generates a self-contained HTML dashboard with a strict Content-Security-Policy (`default-src 'none'`, `img-src data:` for the inline SVG favicon), visual breakdown bars (repository states, advisory severities, access grants), severity-colored advisory pills, sortable columns, live search + quick filter chips with row counts, formula-safe CSV export, light/dark theme toggle, print/PDF support, provenance (including API version), and execution notes.
 - Runs a synthetic demo without credentials. No real organization information is bundled.
 
 ## Architecture
@@ -61,11 +61,11 @@ The exact fine-grained token permissions depend on organization policy and endpo
 
 ## Dashboard sections
 
-- **Executive overview:** counts, mock/live provenance, contribution window, and REST API version.
-- **Repositories:** filterable visibility, state, fork status, and last push.
-- **Security advisories:** filterable open Dependabot alerts with severity badges and creation dates.
-- **Members and contributions:** visible member count and partial commit/PR evidence.
-- **Access inventory and review:** filterable direct and team grants, plus conservative manual review prompts with uncertainty and next steps.
+- **Executive overview:** counts, visual distribution bars (repository states, advisory severities, grant types), mock/live provenance, contribution window, and REST API version.
+- **Repositories:** sortable, filterable visibility, state, fork status, last push, and CSV export.
+- **Security advisories:** sortable, filterable open Dependabot alerts with severity badges, package ecosystem, affected version requirements, creation dates, and CSV export.
+- **Members and contributions:** visible member count and partial commit/PR evidence (`—` shown for uncollected reviews).
+- **Access inventory and review:** sortable, filterable direct and team grants with quick filter chips (`All`, `Outside`, `Elevated`, `Teams`), plus conservative manual review prompts with uncertainty, next steps, and CSV export.
 - **Execution notes:** permission gaps, pagination limits, and interpretation caveats.
 
 `pushed_at` is only a proxy for activity. Commit counts reflect the default branch only (and unlinked commit emails lack a login). The tool does not measure PR reviews, issues, work outside GitHub, or business responsibilities. A low or absent contribution count is **never** proof that someone should lose access. Team grants are inventoried, but the recommendation engine currently reviews direct grants only. Generated reports may contain sensitive private organization data; keep them local and do not upload them as CI artifacts.
@@ -79,7 +79,7 @@ python3 -m compileall -q src
 python3 -m org_audit mock --out out
 ```
 
-Without installing the package first, prefix test and CLI commands with `PYTHONPATH=src`. Tests mock API transport and cover `2026-03-10` headers, case-insensitive `Link` pagination, `Retry-After` bounded backoff, auth/`410` failures, owner/bot safeguards, incomplete data, escaping, CSP, mock execution, missing-token behavior, and GET-only requests. CI runs these checks across Python 3.11–3.15 on push and pull requests using `actions/checkout@v7` and `actions/setup-python@v7`. No live token is used in CI.
+Without installing the package first, prefix test and CLI commands with `PYTHONPATH=src`. Tests mock API transport and cover `2026-03-10` headers, case-insensitive `Link` pagination, `Retry-After` bounded backoff, auth/`410` failures, owner/bot safeguards, incomplete data, escaping, CSP, mock execution, missing-token behavior, and GET-only requests. CI runs these checks across Python 3.11–3.15 on push and pull requests using `actions/checkout@v7` and `actions/setup-python@v7`, and `.github/dependabot.yml` keeps GitHub Actions and pip metadata up to date. No live token is used in CI.
 
 ## Troubleshooting
 

@@ -2,10 +2,10 @@
   "mode": "mock",
   "organization": "northstar-demo",
   "api_version": "2026-03-10",
-  "generated_at": "2026-12-25T00:00:00+00:00",
+  "generated_at": "2026-12-26T00:00:00+00:00",
   "window_days": 90,
   "repositories": [
-    {"name":"gateway","url":"https://example.invalid/gateway","visibility":"private","archived":false,"fork":false,"created_at":"2025-02-01T00:00:00Z","pushed_at":"2026-12-18T00:00:00Z","default_branch":"main"},
+    {"name":"gateway","url":"https://example.invalid/gateway","visibility":"private","archived":false,"fork":false,"created_at":"2025-02-01T00:00:00Z","pushed_at":"2026-12-26T00:00:00Z","default_branch":"main"},
     {"name":"design-system","url":"https://example.invalid/design-system","visibility":"internal","archived":false,"fork":false,"created_at":"2024-03-11T00:00:00Z","pushed_at":"2026-10-22T00:00:00Z","default_branch":"main"},
     {"name":"legacy-api","url":"https://example.invalid/legacy-api","visibility":"private","archived":true,"fork":false,"created_at":"2022-01-01T00:00:00Z","pushed_at":"2024-04-08T00:00:00Z","default_branch":"master"}
   ],
@@ -19,7 +19,7 @@
     {"repo":"gateway","login":"platform-team","permission":"push","outside":false,"source":"team","owner":false,"type":"Team"}
   ],
   "advisories":[
-    {"repo":"gateway","severity":"high","summary":"Synthetic dependency update review","package":"sample-parser","ecosystem":"npm","version_requirement":"< 2.4.0","manifest_path":"package-lock.json","url":"","created_at":"2026-12-14T00:00:00Z"},
+    {"repo":"gateway","severity":"high","summary":"Synthetic dependency update review","package":"sample-parser","ecosystem":"npm","version_requirement":"< 2.4.0","manifest_path":"package-lock.json","url":"","created_at":"2026-12-18T00:00:00Z"},
     {"repo":"design-system","severity":"moderate","summary":"Synthetic transitive dependency review","package":"ui-helper","ecosystem":"npm","version_requirement":"< 1.8.2","manifest_path":"package-lock.json","url":"","created_at":"2026-11-19T00:00:00Z"}
   ],
   "contributions":[{"login":"alexa-dev","commits":8,"prs":2,"reviews":0},{"login":"morgan-ops","commits":1,"prs":0,"reviews":0}],

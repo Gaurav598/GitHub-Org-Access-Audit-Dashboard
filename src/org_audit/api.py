@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
@@ -29,6 +31,15 @@ def _retry_delay(attempt: int, headers) -> float:
     raw = _header(headers, "Retry-After").strip()
     if raw.isdigit():
         return min(int(raw), MAX_RETRY_DELAY_SECONDS)
+    if raw:
+        try:
+            target = parsedate_to_datetime(raw)
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=timezone.utc)
+            delta = (target - datetime.now(timezone.utc)).total_seconds()
+            return max(0.0, min(delta, MAX_RETRY_DELAY_SECONDS))
+        except (TypeError, ValueError, OverflowError):
+            pass
     return min(2 ** attempt, MAX_RETRY_DELAY_SECONDS)
 
 

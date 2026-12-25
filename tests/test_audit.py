@@ -3,7 +3,8 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -15,7 +16,7 @@ from org_audit.collector import collect, validate_org
 from org_audit.dashboard import render
 from org_audit.review import recommend
 
-NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
 
 
 class Response:
@@ -106,6 +107,27 @@ class API(unittest.TestCase):
         self.assertEqual(api.get("/orgs/demo/repos")[0], [{"ok": True}])
         self.assertEqual(sleeps, [4])
 
+    def test_rate_limit_http_date_retry_after_is_bounded(self):
+        attempts = []
+        sleeps = []
+        future = format_datetime(datetime.now(timezone.utc) + timedelta(minutes=5), usegmt=True)
+
+        def limited(request, timeout):
+            attempts.append(request.get_method())
+            if len(attempts) == 1:
+                raise HTTPError(
+                    request.full_url,
+                    429,
+                    "too many requests",
+                    {"Retry-After": future},
+                    io.BytesIO(b""),
+                )
+            return Response([{"ok": True}])
+
+        api = GitHubAPI("test-token", opener=limited, retries=1, sleep=sleeps.append)
+        self.assertEqual(api.get("/orgs/demo/repos")[0], [{"ok": True}])
+        self.assertEqual(sleeps, [4.0])
+
     def test_auth_error_and_gone_are_not_retried(self):
         calls = []
 
@@ -193,16 +215,33 @@ class DashboardCLI(unittest.TestCase):
             "organization": "<script>alert(1)</script>",
             "api_version": "2026-03-10",
             "repositories": [{"name": "<img src=x>", "url": "javascript:alert(1)"}],
-            "advisories": [{"repo": "api", "severity": "critical", "package": "pkg", "summary": "Test", "created_at": "2026-12-14T00:00:00Z"}],
+            "advisories": [{
+                "repo": "api",
+                "severity": "critical",
+                "package": "pkg",
+                "ecosystem": "npm",
+                "version_requirement": "< 2.0.0",
+                "summary": "Test",
+                "created_at": "2026-12-18T00:00:00Z",
+            }],
         }
         html = render(data)
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertIn("&lt;img src=x&gt;", html)
         self.assertNotIn('href="javascript:', html)
         self.assertIn("Content-Security-Policy", html)
+        self.assertIn("img-src data:", html)
+        self.assertIn("data:image/svg+xml", html)
         self.assertIn("GitHub REST API 2026-03-10", html)
         self.assertIn('class="pill critical"', html)
+        self.assertIn("pkg (npm)", html)
+        self.assertIn("&lt; 2.0.0", html)
         self.assertIn('data-filter-target="repo-table"', html)
+        self.assertIn('data-export-name="advisories.csv"', html)
+        self.assertIn('data-chip="outside"', html)
+        self.assertIn('id="theme-toggle"', html)
+        self.assertIn('class="breakdown"', html)
+        self.assertIn("csvSafe", html)
 
     def test_mock_generates_and_live_without_token_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
